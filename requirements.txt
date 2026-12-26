@@ -3,3 +3,4 @@ ipykernel==7.4.0
 pandas==3.1.2
 pyarrow==26.0.1
 streamlit==1.69.0
+matplotlib==3.11.2
