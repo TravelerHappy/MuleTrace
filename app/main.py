@@ -119,12 +119,18 @@ with tab_risk:
 
 with tab_model:
     st.subheader("เทียบผลโมเดล")
-    models = pd.DataFrame({
-        "โมเดล": ["Isolation Forest", "XGBoost"],
-        "PR-AUC": [None, None],
-        "Precision": [None, None],
-        "Recall": [None, None],
-        "F1": [None, None],
-    })
-    st.dataframe(models, hide_index=True, placeholder="รอผล")
+    models = pd.read_csv(Path(__file__).resolve().parents[1] / "docs" / "model_compare.csv")
+    models = models.sort_values("pr_auc", ascending=False)
+    st.dataframe(
+        models,
+        hide_index=True,
+        column_config={
+            "model": "โมเดล",
+            "pr_auc": st.column_config.NumberColumn("PR-AUC", format="%.3f"),
+            "precision": st.column_config.NumberColumn("Precision", format="percent"),
+            "recall": st.column_config.NumberColumn("Recall", format="percent"),
+            "f1": st.column_config.NumberColumn("F1", format="%.3f"),
+        },
+    )
+    st.caption("ผลจากชุด Validation | Precision, Recall และ F1 คิดจาก 10,000 รายการที่คะแนนสูงสุด")
     st.caption("ไม่ใช้ Accuracy เพราะรายการฟอกเงินมีแค่ประมาณ 0.09% ทายว่าปกติทั้งหมดก็ได้เกิน 99%")
