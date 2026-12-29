@@ -1,5 +1,11 @@
+import sys
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from src.graph import account_graph, draw_account, limit_nodes
 
 st.set_page_config(page_title="MuleTrace", layout="wide")
 
@@ -24,6 +30,7 @@ def load_transactions():
     tx["currency_paid"] = "US Dollar"
     tx["amount_received"] = tx["amount_paid"]
     tx["currency_received"] = "US Dollar"
+    tx["score"] = tx.groupby("currency_paid")["amount_paid"].rank(pct=True)
     return tx
 
 
@@ -34,8 +41,18 @@ def load_accounts():
     })
 
 
+def open_account():
+    rows = st.session_state["risk_table"].selection.rows
+    if rows:
+        st.session_state["account"] = st.session_state["risk_ids"][rows[0]]
+        st.session_state["tab"] = "ตรวจธุรกรรม"
+
+
 tx = load_transactions()
 accounts = load_accounts()
+
+if "account" not in st.session_state:
+    st.session_state["account"] = accounts["account_id"].iloc[0]
 
 st.title("MuleTrace")
 st.write("ระบบช่วยตรวจจับบัญชีม้าและการฟอกเงิน")
@@ -46,10 +63,12 @@ with st.sidebar:
     min_score = st.slider("คะแนนความเสี่ยงขั้นต่ำ", 0, 100, 70)
     st.caption("ใช้กับแท็บบัญชีเสี่ยงสูง")
 
-tab_check, tab_risk = st.tabs(["ตรวจธุรกรรม", "บัญชีเสี่ยงสูง"])
+tab_check, tab_risk, tab_model = st.tabs(
+    ["ตรวจธุรกรรม", "บัญชีเสี่ยงสูง", "เทียบโมเดล"], key="tab", on_change="rerun"
+)
 
 with tab_check:
-    account = st.selectbox("เลือกบัญชี", accounts["account_id"])
+    account = st.selectbox("เลือกบัญชี", accounts["account_id"], key="account")
 
     money_in = tx[tx["to_id"] == account]
     money_out = tx[tx["from_id"] == account]
@@ -60,6 +79,13 @@ with tab_check:
     c2.metric("รับจากกี่บัญชี", money_in["from_id"].nunique())
     c3.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
 
+    st.subheader("เส้นทางเงิน")
+    G = account_graph(tx, account)
+    small = limit_nodes(G, account)
+    risk = dict(zip(accounts["account_id"], accounts["risk_score"]))
+    st.iframe(draw_account(small, account, risk), height=520)
+    st.caption(f"แสดง {len(small)} จาก {len(G)} บัญชี | น้ำเงิน = เงินเข้า ม่วง = เงินออก")
+
     show = ["ts", "from_id", "to_id", "amount_paid", "currency_paid", "payment_format"]
     st.subheader("เงินเข้า")
     st.dataframe(money_in[show], hide_index=True)
@@ -67,13 +93,38 @@ with tab_check:
     st.dataframe(money_out[show], hide_index=True)
 
 with tab_risk:
+    c1, c2 = st.columns(2)
+    word = c1.text_input("ค้นหาเลขบัญชี")
+    order = c2.selectbox("เรียงคะแนน", ["มากไปน้อย", "น้อยไปมาก"])
+
     risky = accounts[accounts["risk_score"] >= min_score]
-    risky = risky.sort_values("risk_score", ascending=False)
+    risky = risky[risky["account_id"].str.contains(word.strip(), case=False, regex=False)]
+    risky = risky.sort_values("risk_score", ascending=(order == "น้อยไปมาก"))
+    st.session_state["risk_ids"] = risky["account_id"].tolist()
 
     st.metric("จำนวนบัญชีที่เข้าเกณฑ์", len(risky))
     if risky.empty:
-        st.info("ไม่มีบัญชีที่ถึงเกณฑ์นี้ ลองลดคะแนนขั้นต่ำ")
+        st.info("ไม่พบบัญชี ลองลดคะแนนขั้นต่ำหรือเปลี่ยนคำค้นหา")
     else:
-        st.dataframe(risky, hide_index=True)
+        st.caption("กดช่องหน้าแถวเพื่อเปิดดูเส้นทางเงินของบัญชีนั้น")
+        st.dataframe(
+            risky,
+            hide_index=True,
+            key="risk_table",
+            on_select=open_account,
+            selection_mode="single-row",
+        )
 
     st.caption("คะแนนสูงแปลว่าควรตรวจสอบก่อน ไม่ได้แปลว่าผิดจริง")
+
+with tab_model:
+    st.subheader("เทียบผลโมเดล")
+    models = pd.DataFrame({
+        "โมเดล": ["Isolation Forest", "XGBoost"],
+        "PR-AUC": [None, None],
+        "Precision": [None, None],
+        "Recall": [None, None],
+        "F1": [None, None],
+    })
+    st.dataframe(models, hide_index=True, placeholder="รอผล")
+    st.caption("ไม่ใช้ Accuracy เพราะรายการฟอกเงินมีแค่ประมาณ 0.09% ทายว่าปกติทั้งหมดก็ได้เกิน 99%")
