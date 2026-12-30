@@ -1,0 +1,10 @@
+{
+  "model": "XGBoost v3",
+  "threshold": 0.8,
+  "pr_auc": 0.5451,
+  "alert": 818,
+  "hit": 490,
+  "precision": 0.599,
+  "recall": 0.5126,
+  "f1": 0.5524
+}
