@@ -5,3 +5,4 @@ data/
 venv/
 __pycache__/
 !docs/model_compare.csv
+!demo/*.parquet

@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 
-import duckdb
 import joblib
 import pandas as pd
 import streamlit as st
@@ -9,11 +8,8 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
 from src.graph import account_graph, draw_account, limit_nodes
-from src.predict import score_accounts
 
-DATA = ROOT / "data"
-START, END = "2022-09-07", "2022-09-09"
-MAX_ROWS = 1000
+DEMO = ROOT / "demo"
 
 st.set_page_config(page_title="MuleTrace", layout="wide")
 
@@ -23,20 +19,15 @@ def load_model():
     return joblib.load(ROOT / "models" / "model.joblib")
 
 
-@st.cache_data(show_spinner="กำลังให้โมเดลคิดคะแนน...")
+@st.cache_data
 def load_accounts():
-    return score_accounts(DATA, load_model(), START, END)
+    return pd.read_parquet(DEMO / "accounts.parquet")
 
 
 @st.cache_data
 def load_transactions(account):
-    tx = duckdb.execute(f"""
-        SELECT tx_id, ts, from_id, to_id, amount_paid, currency_paid, payment_format
-        FROM '{DATA}/clean.parquet'
-        WHERE ts >= CAST(? AS TIMESTAMP) AND ts < CAST(? AS TIMESTAMP)
-          AND (from_id = ? OR to_id = ?)
-        ORDER BY ts
-    """, [START, END, account, account]).df()
+    tx = pd.read_parquet(DEMO / "transactions.parquet")
+    tx = tx[(tx["from_id"] == account) | (tx["to_id"] == account)].copy()
     tx["score"] = tx.groupby("currency_paid")["amount_paid"].rank(pct=True)
     return tx
 
@@ -49,7 +40,8 @@ def open_account():
 
 
 bundle = load_model()
-accounts = load_accounts()
+all_accounts = load_accounts()
+accounts = all_accounts.loc[all_accounts["in_demo"], ["account_id", "risk_score", "tx_count"]]
 
 if "account" not in st.session_state:
     st.session_state["account"] = accounts["account_id"].iloc[0]
@@ -62,16 +54,14 @@ with st.sidebar:
     st.header("ตัวกรอง")
     min_score = st.slider("คะแนนความเสี่ยงขั้นต่ำ", 0, 100, int(bundle["threshold"] * 100))
     st.caption("ใช้กับแท็บบัญชีเสี่ยงสูง")
+    st.caption("เดโมมีบัญชีคะแนน 80 ขึ้นไปครบทุกบัญชี ส่วนคะแนนต่ำกว่านั้นเป็นตัวอย่างที่สุ่มมา")
 
 tab_check, tab_risk, tab_model = st.tabs(
     ["ตรวจธุรกรรม", "บัญชีเสี่ยงสูง", "เทียบโมเดล"], key="tab", on_change="rerun"
 )
 
 with tab_check:
-    options = accounts["account_id"].head(MAX_ROWS).tolist()
-    if st.session_state["account"] not in options:
-        options.insert(0, st.session_state["account"])
-    account = st.selectbox("เลือกบัญชี", options, key="account")
+    account = st.selectbox("เลือกบัญชี", accounts["account_id"], key="account")
 
     tx = load_transactions(account)
     others = tx[tx["from_id"] != tx["to_id"]]
@@ -87,7 +77,7 @@ with tab_check:
     st.subheader("เส้นทางเงิน")
     G = account_graph(tx, account)
     small = limit_nodes(G, account)
-    risk = dict(zip(accounts["account_id"], accounts["risk_score"]))
+    risk = dict(zip(all_accounts["account_id"], all_accounts["risk_score"]))
     st.iframe(draw_account(small, account, risk), height=520)
     st.caption(f"แสดง {len(small)} จาก {len(G)} บัญชี | น้ำเงิน = เงินเข้า ม่วง = เงินออก")
 
@@ -106,16 +96,15 @@ with tab_risk:
     risky = accounts[accounts["risk_score"] >= min_score]
     risky = risky[risky["account_id"].str.contains(word.strip(), case=False, regex=False)]
     risky = risky.sort_values("risk_score", ascending=(order == "น้อยไปมาก"))
-    shown = risky.head(MAX_ROWS)
-    st.session_state["risk_ids"] = shown["account_id"].tolist()
+    st.session_state["risk_ids"] = risky["account_id"].tolist()
 
     st.metric("จำนวนบัญชีที่เข้าเกณฑ์", f"{len(risky):,}")
     if risky.empty:
         st.info("ไม่พบบัญชี ลองลดคะแนนขั้นต่ำหรือเปลี่ยนคำค้นหา")
     else:
-        st.caption(f"แสดง {len(shown):,} แถวแรก กดช่องหน้าแถวเพื่อเปิดดูเส้นทางเงินของบัญชีนั้น")
+        st.caption("กดช่องหน้าแถวเพื่อเปิดดูเส้นทางเงินของบัญชีนั้น")
         st.dataframe(
-            shown,
+            risky,
             hide_index=True,
             column_config={
                 "account_id": "บัญชี",
