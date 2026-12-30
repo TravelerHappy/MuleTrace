@@ -38,9 +38,9 @@ def account_graph(tx, account_id):
 def risk_color(score):
     if score is None:
         return "lightgray"
-    if score >= 70:
+    if score >= 80:
         return "red"
-    if score >= 40:
+    if score >= 50:
         return "orange"
     return "lightblue"
 

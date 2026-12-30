@@ -1,44 +1,44 @@
 import sys
 from pathlib import Path
 
+import duckdb
+import joblib
 import pandas as pd
 import streamlit as st
 
-sys.path.append(str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT))
 from src.graph import account_graph, draw_account, limit_nodes
+from src.predict import score_accounts
+
+DATA = ROOT / "data"
+START, END = "2022-09-07", "2022-09-09"
+MAX_ROWS = 1000
 
 st.set_page_config(page_title="MuleTrace", layout="wide")
 
 
-def load_transactions():
-    rows = [
-        # ts, from_id, to_id, amount_paid, payment_format
-        ("2022-09-01 09:00", "001_A", "009_M", 5000.0, "ACH"),
-        ("2022-09-01 09:20", "002_B", "009_M", 4800.0, "ACH"),
-        ("2022-09-01 10:05", "003_C", "009_M", 5200.0, "ACH"),
-        ("2022-09-01 10:30", "009_M", "010_X", 7400.0, "ACH"),
-        ("2022-09-01 10:45", "009_M", "011_Y", 7300.0, "ACH"),
-        ("2022-09-02 13:00", "004_D", "005_E", 250.0, "Credit Card"),
-        ("2022-09-03 08:15", "005_E", "004_D", 120.0, "Cheque"),
-        ("2022-09-04 17:40", "001_A", "004_D", 900.0, "Cash"),
-    ]
-    tx = pd.DataFrame(rows, columns=["ts", "from_id", "to_id", "amount_paid", "payment_format"])
-    tx["ts"] = pd.to_datetime(tx["ts"])
-    tx["tx_id"] = tx.index
-    tx["from_bank"] = tx["from_id"].str.split("_").str[0]
-    tx["to_bank"] = tx["to_id"].str.split("_").str[0]
-    tx["currency_paid"] = "US Dollar"
-    tx["amount_received"] = tx["amount_paid"]
-    tx["currency_received"] = "US Dollar"
+@st.cache_resource
+def load_model():
+    return joblib.load(ROOT / "models" / "model.joblib")
+
+
+@st.cache_data(show_spinner="กำลังให้โมเดลคิดคะแนน...")
+def load_accounts():
+    return score_accounts(DATA, load_model(), START, END)
+
+
+@st.cache_data
+def load_transactions(account):
+    tx = duckdb.execute(f"""
+        SELECT tx_id, ts, from_id, to_id, amount_paid, currency_paid, payment_format
+        FROM '{DATA}/clean.parquet'
+        WHERE ts >= CAST(? AS TIMESTAMP) AND ts < CAST(? AS TIMESTAMP)
+          AND (from_id = ? OR to_id = ?)
+        ORDER BY ts
+    """, [START, END, account, account]).df()
     tx["score"] = tx.groupby("currency_paid")["amount_paid"].rank(pct=True)
     return tx
-
-
-def load_accounts():
-    return pd.DataFrame({
-        "account_id": ["009_M", "010_X", "011_Y", "001_A", "004_D", "005_E"],
-        "risk_score": [92, 74, 71, 35, 12, 8],
-    })
 
 
 def open_account():
@@ -48,7 +48,7 @@ def open_account():
         st.session_state["tab"] = "ตรวจธุรกรรม"
 
 
-tx = load_transactions()
+bundle = load_model()
 accounts = load_accounts()
 
 if "account" not in st.session_state:
@@ -56,11 +56,11 @@ if "account" not in st.session_state:
 
 st.title("MuleTrace")
 st.write("ระบบช่วยตรวจจับบัญชีม้าและการฟอกเงิน")
-st.warning("ตอนนี้ใช้ข้อมูลปลอมเพื่อทดสอบหน้าเว็บ")
+st.info("ใช้ชุดข้อมูลจำลองของ IBM ช่วงวันที่ 7-8 ก.ย. 2022 คะแนนมาจากโมเดล ไม่ใช่ความน่าจะเป็น")
 
 with st.sidebar:
     st.header("ตัวกรอง")
-    min_score = st.slider("คะแนนความเสี่ยงขั้นต่ำ", 0, 100, 70)
+    min_score = st.slider("คะแนนความเสี่ยงขั้นต่ำ", 0, 100, int(bundle["threshold"] * 100))
     st.caption("ใช้กับแท็บบัญชีเสี่ยงสูง")
 
 tab_check, tab_risk, tab_model = st.tabs(
@@ -68,14 +68,19 @@ tab_check, tab_risk, tab_model = st.tabs(
 )
 
 with tab_check:
-    account = st.selectbox("เลือกบัญชี", accounts["account_id"], key="account")
+    options = accounts["account_id"].head(MAX_ROWS).tolist()
+    if st.session_state["account"] not in options:
+        options.insert(0, st.session_state["account"])
+    account = st.selectbox("เลือกบัญชี", options, key="account")
 
-    money_in = tx[tx["to_id"] == account]
-    money_out = tx[tx["from_id"] == account]
+    tx = load_transactions(account)
+    others = tx[tx["from_id"] != tx["to_id"]]
+    money_in = others[others["to_id"] == account]
+    money_out = others[others["from_id"] == account]
     score = accounts.loc[accounts["account_id"] == account, "risk_score"].iloc[0]
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("คะแนนความเสี่ยง", f"{score}/100")
+    c1.metric("คะแนนความเสี่ยง", f"{score:.2f}/100")
     c2.metric("รับจากกี่บัญชี", money_in["from_id"].nunique())
     c3.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
 
@@ -91,6 +96,7 @@ with tab_check:
     st.dataframe(money_in[show], hide_index=True)
     st.subheader("เงินออก")
     st.dataframe(money_out[show], hide_index=True)
+    st.caption(f"ไม่รวมการโอนเข้าบัญชีตัวเอง {len(tx) - len(others)} รายการ")
 
 with tab_risk:
     c1, c2 = st.columns(2)
@@ -100,16 +106,22 @@ with tab_risk:
     risky = accounts[accounts["risk_score"] >= min_score]
     risky = risky[risky["account_id"].str.contains(word.strip(), case=False, regex=False)]
     risky = risky.sort_values("risk_score", ascending=(order == "น้อยไปมาก"))
-    st.session_state["risk_ids"] = risky["account_id"].tolist()
+    shown = risky.head(MAX_ROWS)
+    st.session_state["risk_ids"] = shown["account_id"].tolist()
 
-    st.metric("จำนวนบัญชีที่เข้าเกณฑ์", len(risky))
+    st.metric("จำนวนบัญชีที่เข้าเกณฑ์", f"{len(risky):,}")
     if risky.empty:
         st.info("ไม่พบบัญชี ลองลดคะแนนขั้นต่ำหรือเปลี่ยนคำค้นหา")
     else:
-        st.caption("กดช่องหน้าแถวเพื่อเปิดดูเส้นทางเงินของบัญชีนั้น")
+        st.caption(f"แสดง {len(shown):,} แถวแรก กดช่องหน้าแถวเพื่อเปิดดูเส้นทางเงินของบัญชีนั้น")
         st.dataframe(
-            risky,
+            shown,
             hide_index=True,
+            column_config={
+                "account_id": "บัญชี",
+                "risk_score": st.column_config.NumberColumn("คะแนนความเสี่ยง", format="%.2f"),
+                "tx_count": "จำนวนครั้งที่โอนออก",
+            },
             key="risk_table",
             on_select=open_account,
             selection_mode="single-row",
@@ -119,7 +131,8 @@ with tab_risk:
 
 with tab_model:
     st.subheader("เทียบผลโมเดล")
-    models = pd.read_csv(Path(__file__).resolve().parents[1] / "docs" / "model_compare.csv")
+    st.write(f"โมเดลที่ใช้: {bundle['name']} | ใช้ {len(bundle['features'])} คอลัมน์")
+    models = pd.read_csv(ROOT / "docs" / "model_compare.csv")
     models = models.sort_values("pr_auc", ascending=False)
     st.dataframe(
         models,
