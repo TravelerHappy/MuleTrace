@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -121,6 +122,17 @@ with tab_risk:
 with tab_model:
     st.subheader("เทียบผลโมเดล")
     st.write(f"โมเดลที่ใช้: {bundle['name']} | ใช้ {len(bundle['features'])} คอลัมน์")
+
+    test = json.loads((ROOT / "docs" / "test_result.json").read_text(encoding="utf-8"))
+    st.subheader("ผลสุดท้ายจากชุด Test")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("PR-AUC", f"{test['pr_auc']:.3f}")
+    c2.metric("Precision", f"{test['precision']:.1%}")
+    c3.metric("Recall", f"{test['recall']:.1%}")
+    st.caption(f"{test['model']} ที่จุดตัด {test['threshold'] * 100:.0f} | เตือน {test['alert']:,} รายการ "
+               f"เป็นการฟอกเงินจริง {test['hit']:,} รายการ | วัดครั้งเดียว ไม่ได้ใช้ปรับโมเดล")
+
+    st.subheader("เทียบทุกโมเดลจากชุด Validation")
     models = pd.read_csv(ROOT / "docs" / "model_compare.csv")
     models = models.sort_values("pr_auc", ascending=False)
     st.dataframe(
@@ -134,5 +146,5 @@ with tab_model:
             "f1": st.column_config.NumberColumn("F1", format="%.3f"),
         },
     )
-    st.caption("ผลจากชุด Validation | Precision, Recall และ F1 คิดจาก 10,000 รายการที่คะแนนสูงสุด")
+    st.caption("ผลจากชุด Validation | Precision, Recall และ F1 คิดจาก 10,000 รายการที่คะแนนสูงสุด จึงเทียบกับผล Test ด้านบนตรง ๆ ไม่ได้")
     st.caption("ไม่ใช้ Accuracy เพราะรายการฟอกเงินมีแค่ประมาณ 0.09% ทายว่าปกติทั้งหมดก็ได้เกิน 99%")
