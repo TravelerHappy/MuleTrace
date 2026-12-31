@@ -9,3 +9,4 @@ pyvis==0.3.2
 scikit-learn==1.10.0
 xgboost==3.5.0
 joblib==1.6.0
+shap==0.54.1
