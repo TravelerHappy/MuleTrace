@@ -40,6 +40,14 @@ def open_account():
         st.session_state["tab"] = "ตรวจธุรกรรม"
 
 
+def risk_level(score):
+    if score >= 80:
+        return "สูง", "red", "ควรตรวจสอบก่อน"
+    if score >= 50:
+        return "กลาง", "orange", "ควรติดตามเพิ่มเติม"
+    return "ต่ำ", "blue", "ยังไม่พบสัญญาณเด่น"
+
+
 bundle = load_model()
 all_accounts = load_accounts()
 accounts = all_accounts.loc[all_accounts["in_demo"], ["account_id", "risk_score", "tx_count"]]
@@ -70,10 +78,18 @@ with tab_check:
     money_out = others[others["from_id"] == account]
     score = accounts.loc[accounts["account_id"] == account, "risk_score"].iloc[0]
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("คะแนนความเสี่ยง", f"{score:.2f}/100")
-    c2.metric("รับจากกี่บัญชี", money_in["from_id"].nunique())
-    c3.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
+    level, color, advice = risk_level(score)
+
+    with st.container(border=True):
+        st.metric("Risk Score", f"{score:.2f}/100")
+        st.badge(f"ความเสี่ยง{level}", color=color)
+        st.progress(score / 100)
+        st.write(advice)
+        st.caption("เป็นคะแนนจัดลำดับ ไม่ใช่ความน่าจะเป็น และไม่ได้แปลว่าผิดจริง")
+
+    c1, c2 = st.columns(2)
+    c1.metric("รับจากกี่บัญชี", money_in["from_id"].nunique())
+    c2.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
 
     st.subheader("เส้นทางเงิน")
     G = account_graph(tx, account)
