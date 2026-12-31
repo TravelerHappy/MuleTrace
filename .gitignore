@@ -6,3 +6,5 @@ venv/
 __pycache__/
 !docs/model_compare.csv
 !demo/*.parquet
+models/model_v2_backup.joblib
+models/model_v3_backup.joblib
