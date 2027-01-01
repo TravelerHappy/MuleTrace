@@ -50,28 +50,33 @@ def people_text(who, action, n):
 
 def gap_text(who, m):
     if pd.isna(m):
-        return f"{who}เพิ่งมีรายการครั้งแรก"
+        return f"{who}เพิ่งมีรายการครั้งแรก ตั้งแต่ 1 ก.ย."
     return f"{who}ไม่มีรายการเลยมา {ago(m)} ก่อนรายการนี้"
 
 def say_pair(r):
     n = int(r["pair_count"])
     if n == 0:
-        return "คู่นี้ไม่เคยโอนเงินหากันมาก่อน"
-    return f"คู่นี้เคยโอนหากันมาแล้ว {n:,} ครั้ง"
+        return "ผู้โอนไม่เคยโอนให้ผู้รับรายนี้มาก่อน ตั้งแต่ 1 ก.ย."
+    return f"ผู้โอนเคยโอนให้ผู้รับรายนี้มาแล้ว {n:,} ครั้ง ตั้งแต่ 1 ก.ย."
 
 def say_since_pair(r):
     if pd.isna(r["min_since_pair"]):
-        return "คู่นี้ไม่เคยโอนเงินหากันมาก่อน"
-    return f"คู่นี้โอนหากันครั้งล่าสุดเมื่อ {ago(r['min_since_pair'])} ก่อนรายการนี้"
+        return "ผู้โอนไม่เคยโอนให้ผู้รับรายนี้มาก่อน ตั้งแต่ 1 ก.ย."
+    return f"ผู้โอนโอนให้ผู้รับรายนี้ครั้งล่าสุดเมื่อ {ago(r['min_since_pair'])} ก่อนรายการนี้"
 
 def say_since_in(r):
     if pd.isna(r["min_since_in"]):
-        return "ผู้โอนไม่เคยรับเงินจากบัญชีอื่นมาก่อน"
+        return "ผู้โอนไม่เคยรับเงินจากบัญชีอื่นมาก่อน ตั้งแต่ 1 ก.ย."
     return f"ผู้โอนรับเงินจากบัญชีอื่นครั้งล่าสุดเมื่อ {ago(r['min_since_in'])} ก่อนรายการนี้"
+
+def say_format(r):
+    if r["payment_format"] == "ACH":
+        return "โอนผ่าน ACH ช่องทางที่พบการฟอกมากที่สุดในข้อมูลชุดนี้"
+    return f"โอนผ่านช่องทาง {r['payment_format']}"
 
 say = {
     # ตัวรายการ
-    "payment_format": lambda r: f"โอนผ่านช่องทาง {r['payment_format']}",
+    "payment_format": say_format,
     "log_amount": lambda r: f"ยอดโอน {r['amount_paid']:,.2f} {r['currency_paid']}",
     "currency_paid": lambda r: f"จ่ายด้วยสกุลเงิน {r['currency_paid']}",
     # คู่โอน
