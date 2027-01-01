@@ -9,7 +9,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
 from src.graph import account_graph, draw_account, limit_nodes
-from src.reasons import top_reasons
+from src.thai_reasons import top_reasons
 from src.waterfall import draw_waterfall
 
 DEMO = ROOT / "demo"
