@@ -5,13 +5,17 @@ FEATURE_FILE = "feature_matrix_v3.parquet"
 TEXT_COLUMNS = ["payment_format", "currency_paid"]
 
 
-def predict_risk(df, bundle):
+def make_features(df, bundle):
     X = pd.get_dummies(df, columns=TEXT_COLUMNS, dtype=int)
     missing = [col for col in bundle["features"]
                if col not in X.columns and not col.startswith(tuple(TEXT_COLUMNS))]
     if missing:
         raise ValueError(f"ไฟล์ข้อมูลไม่มีคอลัมน์ที่โมเดลต้องใช้: {missing}")
-    X = X.reindex(columns=bundle["features"], fill_value=0)
+    return X.reindex(columns=bundle["features"], fill_value=0)
+
+
+def predict_risk(df, bundle):
+    X = make_features(df, bundle)
     return bundle["model"].predict_proba(X)[:, 1] * 100
 
 
