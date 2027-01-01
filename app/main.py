@@ -9,8 +9,18 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
 from src.graph import account_graph, draw_account, limit_nodes
+from src.thai_reasons import top_reasons
+from src.waterfall import draw_waterfall
 
 DEMO = ROOT / "demo"
+TABLE_NAMES = {
+    "ts": st.column_config.DatetimeColumn("เวลา", format="DD/MM/YYYY HH:mm"),
+    "from_id": "ผู้โอน",
+    "to_id": "ผู้รับ",
+    "amount_paid": st.column_config.NumberColumn("ยอดเงิน", format="localized"),
+    "currency_paid": "สกุลเงิน",
+    "payment_format": "ช่องทาง",
+}
 
 st.set_page_config(page_title="MuleTrace", layout="wide")
 
@@ -31,6 +41,12 @@ def load_transactions(account):
     tx = tx[(tx["from_id"] == account) | (tx["to_id"] == account)].copy()
     tx["score"] = tx.groupby("currency_paid")["amount_paid"].rank(pct=True)
     return tx
+
+
+@st.cache_data
+def load_reasons(account):
+    reasons = pd.read_parquet(DEMO / "reasons.parquet")
+    return reasons[reasons["account_id"] == account]
 
 
 def open_account():
@@ -91,18 +107,36 @@ with tab_check:
     c1.metric("รับจากกี่บัญชี", money_in["from_id"].nunique())
     c2.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
 
+    st.subheader("ทำไมได้คะแนนนี้")
+    reasons = load_reasons(account)
+    top_tx = tx[tx["tx_id"] == reasons["tx_id"].iloc[0]].iloc[0]
+    st.write(f"ดูจากรายการที่คะแนนสูงสุดของบัญชีนี้: โอน {top_tx['amount_paid']:,.2f} {top_tx['currency_paid']} "
+             f"ไป {top_tx['to_id']} เมื่อ {top_tx['ts']:%d/%m/%Y %H:%M}")
+    st.write("**3 เรื่องที่ดันคะแนนขึ้นมากที่สุด**")
+    for number, sentence in enumerate(top_reasons(reasons, top_tx), start=1):
+        st.write(f"{number}. {sentence}")
+    if score < 50:
+        st.info("3 เรื่องนี้ดันคะแนนขึ้นก็จริง แต่เมื่อรวมทุกเรื่องแล้ว คะแนนของบัญชีนี้ยังต่ำ")
+    st.caption("บอกว่าอะไรดันคะแนนของโมเดล ไม่ได้บอกสาเหตุของการฟอกเงิน | นับประวัติจากข้อมูลที่มีตั้งแต่ 1 ก.ย. 2022")
+
+    with st.expander("ดูกราฟละเอียด (Waterfall)"):
+        st.pyplot(draw_waterfall(reasons))
+        st.caption("อ่านจากล่างขึ้นบน | แดง = ดันคะแนนขึ้น น้ำเงิน = ดึงคะแนนลง | ตัวเลขเป็นหน่วยของโมเดล ไม่ใช่คะแนน 0-100")
+
     st.subheader("เส้นทางเงิน")
     G = account_graph(tx, account)
     small = limit_nodes(G, account)
     risk = dict(zip(all_accounts["account_id"], all_accounts["risk_score"]))
     st.iframe(draw_account(small, account, risk), height=520)
-    st.caption(f"แสดง {len(small)} จาก {len(G)} บัญชี | น้ำเงิน = เงินเข้า ม่วง = เงินออก")
+    st.caption("สีจุด: แดง = เสี่ยงสูง ส้ม = กลาง ฟ้า = ต่ำ เทา = ไม่มีคะแนน | จุดขอบดำ = บัญชีที่เลือก")
+    st.caption("สีเส้น: น้ำเงิน = เงินเข้า ม่วง = เงินออก | เส้นหนา = ยอดใหญ่เมื่อเทียบในสกุลเงินเดียวกัน")
+    st.caption(f"แสดง {len(small)} จาก {len(G)} บัญชี | ใต้จุดคือเลขบัญชี 5 ตัวท้าย ชี้ที่จุดหรือเส้นเพื่อดูรายละเอียด")
 
     show = ["ts", "from_id", "to_id", "amount_paid", "currency_paid", "payment_format"]
     st.subheader("เงินเข้า")
-    st.dataframe(money_in[show], hide_index=True)
+    st.dataframe(money_in[show], hide_index=True, column_config=TABLE_NAMES)
     st.subheader("เงินออก")
-    st.dataframe(money_out[show], hide_index=True)
+    st.dataframe(money_out[show], hide_index=True, column_config=TABLE_NAMES)
     st.caption(f"ไม่รวมการโอนเข้าบัญชีตัวเอง {len(tx) - len(others)} รายการ")
 
 with tab_risk:
