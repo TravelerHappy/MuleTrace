@@ -50,10 +50,20 @@ def load_reasons(account):
 
 
 def open_account():
-    rows = st.session_state["risk_table"].selection.rows
+    table_key = f"risk_table_{st.session_state['risk_round']}"
+    rows = st.session_state[table_key].selection.rows
     if rows:
         st.session_state["account"] = st.session_state["risk_ids"][rows[0]]
         st.session_state["tab"] = "ตรวจธุรกรรม"
+        st.session_state["risk_round"] += 1
+
+
+def show_table(rows, empty_text):
+    if rows.empty:
+        st.info(empty_text)
+    else:
+        show = ["ts", "from_id", "to_id", "amount_paid", "currency_paid", "payment_format"]
+        st.dataframe(rows[show], hide_index=True, column_config=TABLE_NAMES)
 
 
 def risk_level(score):
@@ -70,6 +80,8 @@ accounts = all_accounts.loc[all_accounts["in_demo"], ["account_id", "risk_score"
 
 if "account" not in st.session_state:
     st.session_state["account"] = accounts["account_id"].iloc[0]
+if "risk_round" not in st.session_state:
+    st.session_state["risk_round"] = 0
 
 st.title("MuleTrace")
 st.write("ระบบช่วยตรวจจับบัญชีม้าและการฟอกเงิน")
@@ -92,7 +104,10 @@ with tab_check:
     others = tx[tx["from_id"] != tx["to_id"]]
     money_in = others[others["to_id"] == account]
     money_out = others[others["from_id"] == account]
-    score = accounts.loc[accounts["account_id"] == account, "risk_score"].iloc[0]
+    info = accounts[accounts["account_id"] == account].iloc[0]
+    score = info["risk_score"]
+    reasons = load_reasons(account)
+    top_tx = tx[tx["tx_id"] == reasons["tx_id"].iloc[0]].iloc[0]
 
     level, color, advice = risk_level(score)
 
@@ -101,6 +116,8 @@ with tab_check:
         st.badge(f"ความเสี่ยง{level}", color=color)
         st.progress(score / 100)
         st.write(advice)
+        st.caption(f"คะแนนบัญชี = คะแนนของรายการโอนออกที่สูงที่สุด จากทั้งหมด {info['tx_count']:,} รายการในวันที่ 7-8 ก.ย. 2022 "
+                   f"(นับรวมโอนเข้าบัญชีตัวเอง) | คะแนนนี้มาจากรายการวันที่ {top_tx['ts']:%d/%m/%Y %H:%M}")
         st.caption("เป็นคะแนนจัดลำดับ ไม่ใช่ความน่าจะเป็น และไม่ได้แปลว่าผิดจริง")
 
     c1, c2 = st.columns(2)
@@ -108,8 +125,6 @@ with tab_check:
     c2.metric("โอนไปกี่บัญชี", money_out["to_id"].nunique())
 
     st.subheader("ทำไมได้คะแนนนี้")
-    reasons = load_reasons(account)
-    top_tx = tx[tx["tx_id"] == reasons["tx_id"].iloc[0]].iloc[0]
     st.write(f"ดูจากรายการที่คะแนนสูงสุดของบัญชีนี้: โอน {top_tx['amount_paid']:,.2f} {top_tx['currency_paid']} "
              f"ไป {top_tx['to_id']} เมื่อ {top_tx['ts']:%d/%m/%Y %H:%M}")
     st.write("**3 เรื่องที่ดันคะแนนขึ้นมากที่สุด**")
@@ -132,11 +147,10 @@ with tab_check:
     st.caption("สีเส้น: น้ำเงิน = เงินเข้า ม่วง = เงินออก | เส้นหนา = ยอดใหญ่เมื่อเทียบในสกุลเงินเดียวกัน")
     st.caption(f"แสดง {len(small)} จาก {len(G)} บัญชี | ใต้จุดคือเลขบัญชี 5 ตัวท้าย ชี้ที่จุดหรือเส้นเพื่อดูรายละเอียด")
 
-    show = ["ts", "from_id", "to_id", "amount_paid", "currency_paid", "payment_format"]
     st.subheader("เงินเข้า")
-    st.dataframe(money_in[show], hide_index=True, column_config=TABLE_NAMES)
+    show_table(money_in, "ไม่มีเงินเข้าจากบัญชีอื่นในวันที่ 7-8 ก.ย. 2022")
     st.subheader("เงินออก")
-    st.dataframe(money_out[show], hide_index=True, column_config=TABLE_NAMES)
+    show_table(money_out, "ไม่มีเงินออกไปบัญชีอื่นในวันที่ 7-8 ก.ย. 2022")
     st.caption(f"ไม่รวมการโอนเข้าบัญชีตัวเอง {len(tx) - len(others)} รายการ")
 
 with tab_risk:
@@ -162,7 +176,7 @@ with tab_risk:
                 "risk_score": st.column_config.NumberColumn("คะแนนความเสี่ยง", format="%.2f"),
                 "tx_count": "จำนวนครั้งที่โอนออก",
             },
-            key="risk_table",
+            key=f"risk_table_{st.session_state['risk_round']}",
             on_select=open_account,
             selection_mode="single-row",
         )
