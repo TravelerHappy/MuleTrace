@@ -49,6 +49,11 @@ def load_reasons(account):
     return reasons[reasons["account_id"] == account]
 
 
+@st.cache_data
+def load_cycles():
+    return pd.read_parquet(DEMO / "cycles.parquet")
+
+
 def open_account():
     table_key = f"risk_table_{st.session_state['risk_round']}"
     rows = st.session_state[table_key].selection.rows
@@ -137,6 +142,17 @@ with tab_check:
     with st.expander("ดูกราฟละเอียด (Waterfall)"):
         st.pyplot(draw_waterfall(reasons))
         st.caption("อ่านจากล่างขึ้นบน | แดง = ดันคะแนนขึ้น น้ำเงิน = ดึงคะแนนลง | ตัวเลขเป็นหน่วยของโมเดล ไม่ใช่คะแนน 0-100")
+
+    cycles = load_cycles()
+    hit = cycles[cycles["accounts"].apply(lambda a: account in list(a))]
+    if len(hit) > 0:
+        ring = hit.iloc[0]
+        path = list(ring["accounts"])
+        st.warning(f"พบเส้นทางวนกลับ {len(hit)} วง")
+        st.write(" → ".join(path + [path[0]]))
+        st.caption(f"วงที่เร็วที่สุดใช้เวลา {ring['hours']:.0f} ชั่วโมง "
+                   f"({ring['start_ts']:%d/%m/%Y %H:%M} ถึง {ring['end_ts']:%d/%m/%Y %H:%M}) | "
+                   "เป็นข้อมูลประกอบ ไม่ใช่หลักฐานว่าฟอกเงิน และไม่ได้ใช้คิดคะแนน")
 
     st.subheader("เส้นทางเงิน")
     G = account_graph(tx, account)
