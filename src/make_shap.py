@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
 from src.predict import FEATURE_FILE, TEXT_COLUMNS, make_features, predict_risk
 
-START, END = "2022-09-07", "2022-09-09"
+START, END = "2022-09-09", "2022-09-11"
 
 
 def to_text(value):

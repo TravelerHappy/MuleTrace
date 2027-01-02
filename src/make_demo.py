@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
 from src.predict import score_accounts
 
-START, END = "2022-09-07", "2022-09-09"
+START, END = "2022-09-09", "2022-09-11"
 SAMPLE = 300
 
 bundle = joblib.load(ROOT / "models" / "model.joblib")
